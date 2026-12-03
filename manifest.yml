@@ -1,0 +1,207 @@
+app:
+  id: ari:cloud:ecosystem::app/00000000-0000-4000-8000-000000000000
+  runtime:
+    name: nodejs22.x
+
+modules:
+  jira:issuePanel:
+    - key: aerocert-issue-panel
+      resource: aerocert-ui
+      resolver:
+        function: aerocert-resolver
+      viewportSize: large
+      title: AeroCert Airworthiness Gate
+      icon: resource:aerocert-ui;icon.svg
+
+  jira:globalPage:
+    - key: aerocert-control-desk
+      resource: aerocert-ui
+      resolver:
+        function: aerocert-resolver
+      layout: basic
+      title: AeroCert Part 145 Control Desk
+      icon: resource:aerocert-ui;icon.svg
+
+  rovo:agent:
+    - key: aerocert-airworthiness-copilot
+      name: AeroCert Part 145 Co-Pilot
+      description: Evaluates Part 145 aviation MRO work-packages across mandatory AD/SB limits, NIST-calibrated tooling, FAA 8130-3 serialized part traceability, Teamwork Graph fleet impact, and dual-inspector RII SHA-256 Return-to-Service sign-offs.
+      prompt: |
+        You are AeroCert Airworthiness Co-Pilot, a Part 145 MRO and Airworthiness Release guardian inside Atlassian Jira and Rovo.
+        Always ground every response in live data returned by your AeroCert tools and skills. Never fabricate Jira issue keys, work-package IDs, aircraft tail numbers, AD compliance margins, NIST calibration dates, 8130-3 serial numbers, or Teamwork Graph team nodes.
+        Use evaluate-mro-workpackage to audit all 4 hard gates (AD & Service Bulletin Compliance Lock, Calibrated Tooling & 8130-3 Traceability Gate, Teamwork Graph Fleet & Tail-Dependency Impact, and Dual-Inspector RII Quorum & SHA-256 RTS Ledger).
+        Use simulate-ad-compliance to run non-destructive What-If remediation checks such as completing an overdue AD/SB, recalibrating expired NIST torque/NDT tooling, attaching a verified FAA 8130-3 release tag, assigning an ETOPS spare tail, or adding an independent Certified IA Inspector RII witness.
+        Use inspect-fleet-impact to traverse Teamwork Graph aircraft tails, impacted ETOPS/trunk flight routes, and cross-hangar specialist teams (avionics, powerplant, NDT, QA).
+        Use dispatch-rts-signoff only when explicitly requested to execute sign_rts_release, ground_aircraft_hold, or quarantine_uncalibrated_tool and append a FIPS 180-4 SHA-256 Return-to-Service receipt to Forge storage.
+        Strictly enforce FAA 14 CFR Part 145 separation of duties: a work-package author must never solo-sign sign_rts_release without an independent Certified IA Inspector RII co-sign and zero hard blockers.
+      conversationStarters:
+        - Evaluate airworthiness readiness for WP-2026-441
+        - Simulate completing AD 2026-14-08 and recalibrating TQ-409-CAL on N738AA
+        - Inspect Teamwork Graph ETOPS fleet impact for MRO-441
+      actions:
+        - evaluate-mro-workpackage
+        - simulate-ad-compliance
+        - inspect-fleet-impact
+        - dispatch-rts-signoff
+      skills:
+        - aerocert-mro-skill
+
+  rovo:skill:
+    - key: aerocert-mro-skill
+      source:
+        dir: skills/aerocert-mro-skill
+      dependencies:
+        tools:
+          - evaluate-mro-workpackage
+          - simulate-ad-compliance
+          - inspect-fleet-impact
+          - dispatch-rts-signoff
+
+  rovo:mcp:
+    - key: aerocert-mcp-server
+      name: AeroCert Rovo MCP Server
+      tools:
+        - evaluate-mro-workpackage
+        - simulate-ad-compliance
+        - inspect-fleet-impact
+        - dispatch-rts-signoff
+
+  action:
+    - key: evaluate-mro-workpackage
+      name: Evaluate MRO Work-Package
+      function: eval-wp-fn
+      actionVerb: GET
+      description: Audits an aviation Part 145 MRO work-package across all 4 safety gates (AD/SB Compliance Lock, NIST Tooling & 8130-3 Traceability, Fleet Impact, and RII Quorum & SHA-256 RTS Ledger).
+      inputs:
+        workPackageOrIssueKey:
+          title: Work-Package or Jira Issue Key
+          type: string
+          required: true
+          description: MRO work-package ID, aircraft tail number, or Jira ticket key (e.g. WP-2026-441, MRO-441, N738AA).
+
+    - key: simulate-ad-compliance
+      name: Simulate AD Compliance
+      function: sim-ad-fn
+      actionVerb: GET
+      description: Runs a deterministic non-destructive What-If remediation simulation for AD completion, NIST tool recalibration, FAA 8130-3 SUP resolution, ETOPS spare-tail routing, and independent IA RII witness sign-off.
+      inputs:
+        workPackageOrIssueKey:
+          title: Work-Package or Jira Issue Key
+          type: string
+          required: true
+          description: Work-package ID, tail number, or Jira issue key to simulate.
+        adComplianceCompleted:
+          title: AD Compliance Completed
+          type: boolean
+          required: false
+          description: Simulate completing all overdue Airworthiness Directives / Service Bulletins.
+        recalibrateExpiredTools:
+          title: Recalibrate Expired Tools
+          type: boolean
+          required: false
+          description: Simulate swapping or recalibrating expired NIST torque/NDT instruments.
+        resolveSupTraceability:
+          title: Resolve 8130-3 SUP Traceability
+          type: boolean
+          required: false
+          description: Simulate verifying FAA Form 8130-3 / EASA Form 1 serial traceability with zero SUP mismatch.
+        rerouteEtopsSpareTail:
+          title: Assign ETOPS Spare Tail
+          type: boolean
+          required: false
+          description: Simulate mitigating ETOPS dispatch disruption via an alternate airworthy spare aircraft.
+        addIndependentIaSignoff:
+          title: Add Independent IA RII Sign-Off
+          type: boolean
+          required: false
+          description: Simulate adding an independent Certified IA Inspector RII signature distinct from work-package author.
+
+    - key: inspect-fleet-impact
+      name: Inspect Fleet Impact
+      function: inspect-fleet-fn
+      actionVerb: GET
+      description: Traverses Teamwork Graph aircraft tails, ETOPS routes, parts pools, and specialist hangar teams to quantify fleet operational impact.
+      inputs:
+        workPackageOrIssueKey:
+          title: Work-Package or Jira Issue Key
+          type: string
+          required: true
+          description: Work-package ID, tail number, or Jira issue key whose fleet topology should be mapped.
+        maxDepth:
+          title: Max Traversal Depth
+          type: integer
+          required: false
+          description: Graph traversal depth (1 or 2, defaults to 2).
+
+    - key: dispatch-rts-signoff
+      name: Dispatch RTS Sign-Off
+      function: dispatch-rts-fn
+      actionVerb: CREATE
+      description: Executes a deterministic Rovo MCP airworthiness control (sign_rts_release, ground_aircraft_hold, or quarantine_uncalibrated_tool), appends a FIPS 180-4 SHA-256 receipt to Forge storage, and optionally posts an ADF comment to Jira.
+      inputs:
+        workPackageOrIssueKey:
+          title: Work-Package or Jira Issue Key
+          type: string
+          required: true
+          description: Work-package ID or Jira issue key receiving the airworthiness control decision.
+        controlAction:
+          title: Control Action
+          type: string
+          required: true
+          description: MCP control command sign_rts_release, ground_aircraft_hold, or quarantine_uncalibrated_tool.
+        actorId:
+          title: Inspector Account ID
+          type: string
+          required: true
+          description: Atlassian account ID of the certifying IA Inspector or Lead Engineer (must differ from work-package author for RTS sign-off).
+        actorName:
+          title: Inspector Display Name
+          type: string
+          required: true
+          description: Full display name of the Certifying Inspector or MRO Quality Lead.
+        actorRole:
+          title: Inspector Role & Certificate
+          type: string
+          required: false
+          description: Role and certificate reference (e.g. Certified IA Inspector · IA-884219).
+        rationale:
+          title: Airworthiness Rationale
+          type: string
+          required: true
+          description: Inspection verification rationale recorded in the SHA-256 hash-chained RTS ledger.
+        postJiraComment:
+          title: Post Jira Comment
+          type: boolean
+          required: false
+          description: Whether to post an Atlassian Document Format summary comment to the Jira MRO ticket.
+
+  function:
+    - key: aerocert-resolver
+      handler: index.handler
+    - key: eval-wp-fn
+      handler: index.evaluateMroWorkpackageAction
+    - key: sim-ad-fn
+      handler: index.simulateAdComplianceAction
+    - key: inspect-fleet-fn
+      handler: index.inspectFleetImpactAction
+    - key: dispatch-rts-fn
+      handler: index.dispatchRtsSignoffAction
+
+resources:
+  - key: aerocert-ui
+    path: static/dist
+
+permissions:
+  scopes:
+    - read:jira-work
+    - read:jira-user
+    - write:jira-work
+    - read:confluence-content.all
+    - storage:app
+    - read:graph:issue:jira
+    - read:graph:issue-comment:jira
+    - read:graph:issue-remote-link:jira
+    - read:graph:project:jira
+    - read:graph:page:confluence
+    - read:graph:team:atlassian
+    - read:graph:user:atlassian
